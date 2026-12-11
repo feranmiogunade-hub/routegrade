@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RouteGrade — Truck 3D Terrain & Adjusted KM Calculator</title>
+  <meta
+    name="description"
+    content="Calculate accurate truck logistics distances with 3D road elevation, hill-climb slowdowns, sharp curve braking, and effort-adjusted equivalent KM across Nigeria and global routes."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="2" width="24" height="24" rx="6" fill="#0F172A"/>
+          <path d="M5 20L10.5 13L15 16L22.5 8" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="22.5" cy="8" r="2" fill="#F59E0B"/>
+        </svg>
+      </div>
+      <div>
+        <h1>RouteGrade</h1>
+        <p class="brand-subtitle">Truck 3D Terrain &amp; Adjusted KM Calculator</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <label class="corridor-picker-wrap">
+        <span class="control-micro-label">Sample Routes (Optional)</span>
+        <select id="corridor-preset-select" aria-label="Load an optional sample route">
+          <option value="">Load an example route, or enter any locations…</option>
+        </select>
+      </label>
+
+      <button type="button" id="open-provider-modal-btn" class="btn-outline" title="Routing Engine & Commercial API Settings">
+        <span class="status-dot"></span>
+        <span id="active-provider-badge">OSM · Valhalla Truck</span>
+      </button>
+
+      <button type="button" id="export-csv-btn" class="btn-outline" disabled>
+        Export CSV
+      </button>
+      <button type="button" id="print-report-btn" class="btn-outline" disabled>
+        Print Sheet
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Dispatch & Truck Parameters Panel -->
+    <aside class="sidebar" aria-label="Route and Truck Configuration">
+      <section class="panel-section">
+        <div class="section-header">
+          <h2>1. Plant &amp; Delivery Stops</h2>
+          <label class="inline-toggle" title="Search all towns, streets, landmarks & LGAs across Nigeria">
+            <input type="checkbox" id="nigeria-only-toggle" checked />
+            <span>Nigeria-wide</span>
+          </label>
+        </div>
+        <p class="section-hint">Origin starts at <strong>Plant · Niger Bridge Layout, Onitsha</strong>. Enter any delivery address, town, Google Maps link, or GPS anywhere in Nigeria.</p>
+
+        <div id="dispatch-mode-bar" class="dispatch-mode-bar" role="group" aria-label="Dispatch Load Profile">
+          <button type="button" class="dispatch-mode-btn active" data-dispatch-mode="loaded-empties">
+            <span class="dispatch-title">Full Drinks + Empties Back</span>
+            <span class="dispatch-sub">Loaded out · Empties back (To &amp; Fro)</span>
+          </button>
+          <button type="button" class="dispatch-mode-btn" data-dispatch-mode="empty-truck">
+            <span class="dispatch-title">Empty Truck</span>
+            <span class="dispatch-sub">No cargo · Tare weight only</span>
+          </button>
+        </div>
+
+        <div id="dispatch-detail-panel" class="return-load-panel">
+          <div id="loaded-empties-config" class="dispatch-config">
+            <div class="dispatch-cycle-summary" id="loaded-cycle-summary">
+              Out: <strong>44.5 t</strong> (30t drinks) → Back: <strong>26.5 t</strong>
+            </div>
+            <div class="empties-controls-row">
+              <label class="field empties-field">
+                <span id="empties-weight-label">Return Empties Load (t)</span>
+                <input type="number" id="empties-cargo-input" min="0" max="65" step="0.5" value="12" />
+              </label>
+              <div class="empties-quick-group">
+                <button type="button" class="mini-pill active" id="empties-ratio-btn" data-empties-preset="bottles" title="Standard ~40% outbound payload for crates & bottles">~40% Empties</button>
+                <button type="button" class="mini-pill" id="empties-zero-btn" data-empties-preset="zero" title="Truck drops drinks & returns completely empty (Tare only)">0t No Empties</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="empty-truck-config" class="dispatch-config hidden">
+            <div class="dispatch-cycle-summary" id="empty-truck-summary">
+              Empty Truck Only: <strong>14.5 t Tare</strong> (0 t drinks · scaled fuel)
+            </div>
+          </div>
+
+          <div class="fuel-pricing-row">
+            <label class="field fuel-field">
+              <span>Diesel Price (₦/L)</span>
+              <input type="number" id="diesel-price-input" min="100" max="5000" step="1" value="987" />
+            </label>
+            <label class="field fuel-field">
+              <span id="fleet-fuel-rate-label">Fuel Rate (L/km · 2.0 km/L)</span>
+              <input type="number" id="fleet-fuel-rate-input" min="0.1" max="1.5" step="0.01" value="0.50" />
+            </label>
+          </div>
+
+          <div class="leg-dir-row">
+            <span class="leg-dir-label">Fuel &amp; KM Scope:</span>
+            <div class="leg-dir-group" role="group" aria-label="Trip Scope">
+              <button type="button" class="leg-dir-btn active" data-trip-mode="round-trip">To &amp; Fro (Depot Fuel)</button>
+              <button type="button" class="leg-dir-btn" data-trip-mode="one-way">One-Way (To)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="stops-list" class="stops-list"></div>
+
+        <div class="stops-actions">
+          <button type="button" id="add-stop-btn" class="btn-secondary">+ Add Stop</button>
+          <button type="button" id="reverse-stops-btn" class="btn-secondary" title="Reverse stop order">⇄ Reverse</button>
+          <button type="button" id="pin-mode-btn" class="btn-secondary" title="Click on Google Maps inside this view to tag a stop">
+            ⌖ Tag on Map
+          </button>
+          <button type="button" id="gmaps-tag-btn" class="btn-secondary gmaps-trigger-btn" title="Open Google Maps or paste Google Maps share link / Plus Code">
+            G Google Maps
+          </button>
+          <button type="button" id="reset-plant-btn" class="btn-secondary" title="Reset Origin A to Niger Bridge Layout, Onitsha Plant">
+            Onitsha Plant (A)
+          </button>
+        </div>
+        <div id="pin-mode-hint" class="helper-banner hidden">
+          <div class="pin-target-row">
+            <span>Click anywhere on the Google Map to tag:</span>
+            <div class="pin-target-pills" id="pin-target-pills">
+              <button type="button" class="mini-pill" data-pin-target="0">Origin A</button>
+              <button type="button" class="mini-pill active" data-pin-target="last">Destination B</button>
+              <button type="button" class="mini-pill" data-pin-target="append">+ New Stop</button>
+            </div>
+          </div>
+        </div>
+        <div id="gmaps-tag-panel" class="gmaps-tag-panel hidden">
+          <div class="gmaps-panel-top">
+            <strong>Tag Location on Google Maps</strong>
+            <button type="button" id="gmaps-close-btn" class="gmaps-close-btn" aria-label="Close Google Maps panel">×</button>
+          </div>
+          <div class="gmaps-target-row">
+            <span>For:</span>
+            <div class="pin-target-pills" id="gmaps-target-pills">
+              <button type="button" class="mini-pill" data-gmaps-target="0">Origin A</button>
+              <button type="button" class="mini-pill active" data-gmaps-target="last">Destination B</button>
+            </div>
+            <button type="button" id="gmaps-open-btn" class="gmaps-open-btn" title="Open Google Maps in new tab">
+              ↗ Open Google Maps
+            </button>
+          </div>
+          <p class="gmaps-step-hint">
+            Tag the customer shop/warehouse in Google Maps → copy its <strong>Share link</strong> (<code>maps.app.goo.gl</code>, URL, Plus Code, or coordinates) and paste below:
+          </p>
+          <div class="gmaps-paste-row">
+            <input type="text" id="gmaps-link-input" class="gmaps-link-input" placeholder="Paste Google Maps link, Plus Code, or 6.1476, 6.8301..." />
+            <button type="button" id="gmaps-apply-btn" class="btn-secondary gmaps-apply-btn">Pin Tag</button>
+          </div>
+          <div id="gmaps-panel-feedback" class="gmaps-panel-feedback hidden"></div>
+        </div>
+
+        <div id="saved-locations-section" class="saved-locations-section">
+          <div class="saved-header-row">
+            <div class="saved-title-group">
+              <span class="saved-heading">Saved Places &amp; Road Status</span>
+              <span class="micro-tag" id="saved-count-tag">0 saved</span>
+            </div>
+            <button type="button" id="open-save-loc-btn" class="btn-secondary save-loc-trigger-btn" title="Save Stop B (or Origin A) with observed road status so future routes along this corridor auto-refine">
+              ★ Save Stop B
+            </button>
+          </div>
+
+          <div id="save-loc-panel" class="save-loc-panel hidden">
+            <div class="gmaps-panel-top">
+              <strong id="save-loc-panel-title">Save Location &amp; Road Condition</strong>
+              <button type="button" id="save-loc-close-btn" class="gmaps-close-btn" aria-label="Close">×</button>
+            </div>
+            <div class="save-loc-target-row" id="save-loc-target-row">
+              <span>From:</span>
+              <div class="pin-target-pills" id="save-source-pills">
+                <button type="button" class="mini-pill" data-save-source="0">Origin A</button>
+                <button type="button" class="mini-pill active" data-save-source="last">Destination B</button>
+              </div>
+            </div>
+            <label class="field save-name-field">
+              <span>Saved Location Name</span>
+              <input type="text" id="save-loc-name" placeholder="e.g. Emeka Drinks Depot (Nnobi)" />
+            </label>
+            <div class="save-status-block">
+              <span class="save-block-label">Observed Road Condition Along Approach / Route</span>
+              <div class="road-status-grid" id="save-road-status-pills">
+                <button type="button" class="road-status-pill" data-road-status="smooth" data-default-speed="50">Smooth (50 km/h)</button>
+                <button type="button" class="road-status-pill" data-road-status="moderate" data-default-speed="30">Potholes (30 km/h)</button>
+                <button type="button" class="road-status-pill active" data-road-status="rough" data-default-speed="20">Bad Road (20 km/h)</button>
+                <button type="button" class="road-status-pill" data-road-status="severe" data-default-speed="13">Severe / Mud (13 km/h)</button>
+              </div>
+            </div>
+            <div class="save-metrics-grid">
+              <label class="field">
+                <span>Speed Cap (km/h)</span>
+                <input type="number" id="save-loc-speed" min="5" max="80" step="1" value="20" />
+              </label>
+              <label class="field">
+                <span>Delay (min)</span>
+                <input type="number" id="save-loc-delay" min="0" max="240" step="1" value="0" />
+              </label>
+              <label class="field">
+                <span>Radius (km)</span>
+                <input type="number" id="save-loc-radius" min="0.5" max="15" step="0.5" value="2.0" />
+              </label>
+            </div>
+            <label class="field save-note-field">
+              <span>Field Note (optional)</span>
+              <input type="text" id="save-loc-note" placeholder="e.g. Potholes & drainage break after junction" />
+            </label>
+            <div class="save-panel-actions">
+              <button type="button" id="save-loc-submit-btn" class="btn-secondary save-loc-submit-btn">Save &amp; Refine Routes</button>
+              <button type="button" id="save-loc-cancel-btn" class="btn-secondary">Cancel</button>
+            </div>
+            <div id="save-loc-feedback" class="gmaps-panel-feedback hidden"></div>
+          </div>
+
+          <div id="saved-locations-list" class="saved-locations-list"></div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <h2>2. Truck &amp; Load Profile</h2>
+          <span class="micro-tag" id="truck-preset-tag">FAW J5P</span>
+        </div>
+
+        <div id="truck-preset-pills" class="preset-grid" role="group" aria-label="Truck Fleet Presets"></div>
+
+        <div id="rig-spec-banner" class="rig-spec-banner">
+          <div><strong>Tractor:</strong> FAW J5P 4x2 Diesel · 340 HP</div>
+          <div><strong>Trailer:</strong> IPI/SEVAN Tri-Axle · 22 pallets (30t net · 14.5t tare)</div>
+        </div>
+
+        <div class="spec-grid">
+          <label class="field">
+            <span>Gross Weight (t)</span>
+            <input type="number" id="truck-gvw" min="3" max="80" step="0.5" value="44.5" />
+          </label>
+          <label class="field">
+            <span>Net Payload (t)</span>
+            <input type="number" id="truck-cargo" min="0" max="65" step="0.5" value="30" />
+          </label>
+          <label class="field">
+            <span>Engine Power (HP)</span>
+            <input type="number" id="truck-hp" min="90" max="900" step="10" value="340" />
+          </label>
+          <label class="field">
+            <span>Max Speed (km/h)</span>
+            <input type="number" id="truck-speed" min="30" max="110" step="5" value="50" />
+          </label>
+          <label class="field">
+            <span>Height (m)</span>
+            <input type="number" id="truck-height" min="2" max="5" step="0.1" value="4.0" />
+          </label>
+          <label class="field">
+            <span>Length (m)</span>
+            <input type="number" id="truck-length" min="4.5" max="25" step="0.5" value="16.5" />
+          </label>
+        </div>
+
+        <div class="routing-prefs">
+          <label class="field field-inline">
+            <span>Hill Routing Bias</span>
+            <select id="truck-use-hills">
+              <option value="0.15" selected>Avoid Steep Climbs (Heavy Haul)</option>
+              <option value="0.45">Balanced</option>
+              <option value="0.8">Shortest Path Regardless of Hills</option>
+            </select>
+          </label>
+          <div class="checkbox-row">
+            <label class="inline-toggle">
+              <input type="checkbox" id="truck-hazmat" />
+              <span>Hazmat / Tanker Restrictions</span>
+            </label>
+            <label class="inline-toggle">
+              <input type="checkbox" id="truck-avoid-tolls" />
+              <span>Avoid Tolls</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <details id="calibration-details">
+          <summary class="section-header clickable-summary">
+            <h2>3. Adjusted KM Calibration</h2>
+            <span class="micro-tag" id="cal-preset-tag">Standard</span>
+          </summary>
+
+          <div class="calibration-body">
+            <div id="calibration-preset-pills" class="cal-pills"></div>
+
+            <label class="slider-field">
+              <div class="slider-top">
+                <span>Hill Climb Weight (&gt;1.5% grade)</span>
+                <strong id="cal-climb-val" class="mono">0.28</strong>
+              </div>
+              <input type="range" id="cal-climb" min="0" max="0.8" step="0.02" value="0.28" />
+            </label>
+
+            <label class="slider-field">
+              <div class="slider-top">
+                <span>Steep Descent Braking Weight (&lt;-3%)</span>
+                <strong id="cal-descent-val" class="mono">0.12</strong>
+              </div>
+              <input type="range" id="cal-descent" min="0" max="0.5" step="0.02" value="0.12" />
+            </label>
+
+            <label class="slider-field">
+              <div class="slider-top">
+                <span>Curve, Rough Road &amp; Urban Weight</span>
+                <strong id="cal-slowdown-val" class="mono">0.22</strong>
+              </div>
+              <input type="range" id="cal-slowdown" min="0" max="0.8" step="0.02" value="0.22" />
+            </label>
+          </div>
+        </details>
+      </section>
+
+      <div class="sidebar-cta-wrap">
+        <button type="button" id="calculate-btn" class="btn-primary">
+          <span class="btn-label">Calculate Truck KM &amp; Terrain</span>
+          <span class="btn-spinner hidden" aria-hidden="true"></span>
+        </button>
+        <p id="status-message" class="status-message" role="status"></p>
+      </div>
+    </aside>
+
+    <!-- Right Interactive Telemetry & Cartography Stage -->
+    <section class="stage" aria-label="Route Distance and Terrain Telemetry">
+      <!-- 4-Card KPI Comparison Strip -->
+      <div class="kpi-strip">
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Flat 2D KM</span>
+            <span class="trip-dir-pill" id="kpi-dir-pill">ONE-WAY (TO)</span>
+          </div>
+          <div class="kpi-value mono" id="kpi-flat-km">—</div>
+          <div class="kpi-sub" id="kpi-flat-sub">Standard map distance</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">True 3D Road KM</div>
+          <div class="kpi-value mono" id="kpi-3d-km">—</div>
+          <div class="kpi-sub" id="kpi-3d-sub">Physical surface over hills &amp; valleys</div>
+        </article>
+
+        <article class="kpi-card kpi-card-highlight">
+          <div class="kpi-label">Adjusted / Equivalent KM</div>
+          <div class="kpi-value mono" id="kpi-adj-km">—</div>
+          <div class="kpi-sub" id="kpi-adj-sub">Includes climbs, braking &amp; slowdowns</div>
+        </article>
+
+        <article class="kpi-card kpi-card-diesel">
+          <div class="kpi-label-row">
+            <span class="kpi-label" id="kpi-fuel-label">Depot Diesel &amp; Cost</span>
+            <span class="trip-dir-pill diesel-pill" id="kpi-fuel-pill">₦987/L</span>
+          </div>
+          <div class="kpi-value mono" id="kpi-eta">—</div>
+          <div class="kpi-sub" id="kpi-eta-sub">Litres &amp; Naira depot fuel at gate</div>
+        </article>
+      </div>
+
+      <!-- Map + Overlay Controls -->
+      <div class="map-card">
+        <div id="road-intelligence-banner" class="road-intel-banner hidden"></div>
+        <div class="map-toolbar">
+          <div class="map-toolbar-left">
+            <div class="map-mode-group" id="map-base-group" role="group" aria-label="Map Base Layer">
+              <button type="button" class="map-base-btn active" data-layer="google-street">
+                Google Maps
+              </button>
+              <button type="button" class="map-base-btn" data-layer="google-hybrid">
+                Google Satellite
+              </button>
+              <button type="button" class="map-base-btn" data-layer="osm">
+                OSM
+              </button>
+            </div>
+
+            <div class="map-mode-group" role="group" aria-label="Route Color Mode">
+              <button type="button" class="map-mode-btn active" data-mode="grade">
+                Color by Hills / Grade %
+              </button>
+              <button type="button" class="map-mode-btn" data-mode="speed">
+                Color by Truck Speed
+              </button>
+            </div>
+
+            <div class="map-mode-group hidden" id="map-dir-filter" role="group" aria-label="Map Direction Filter">
+              <button type="button" class="map-dir-btn active" data-dir="outbound">To (Outbound)</button>
+              <button type="button" class="map-dir-btn" data-dir="return">Fro (Return)</button>
+            </div>
+          </div>
+
+          <div class="map-legend" id="map-legend">
+            <span class="legend-item"><i style="background:#059669"></i>Flat (&lt;2%)</span>
+            <span class="legend-item"><i style="background:#D97706"></i>Climb (2–5%)</span>
+            <span class="legend-item"><i style="background:#DC2626"></i>Steep Climb (&gt;5%)</span>
+            <span class="legend-item"><i style="background:#2563EB"></i>Steep Descent (&lt;-3%)</span>
+          </div>
+        </div>
+
+        <div id="map" class="map-container"></div>
+      </div>
+
+      <!-- Elevation & Speed Telemetry Chart -->
+      <div class="chart-card">
+        <div class="chart-header">
+          <div>
+            <h3>Elevation, Grade &amp; Truck Speed Profile</h3>
+            <p class="chart-subtitle" id="chart-subtitle">
+              Hover along the profile to inspect local slope, elevation, speed limits &amp; map position
+            </p>
+          </div>
+          <div class="chart-readout mono" id="chart-hover-readout">
+            Ready
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="telemetry-canvas"></canvas>
+          <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+        </div>
+      </div>
+
+      <!-- Bottom Analysis Tabs -->
+      <div class="analysis-card">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" role="tab" data-tab="breakdown">
+            KM Breakdown &amp; Legs
+          </button>
+          <button type="button" class="tab-btn" role="tab" data-tab="zones">
+            Hill &amp; Slowdown Zones <span class="tab-count mono" id="zones-tab-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" data-tab="distribution">
+            Road &amp; Grade Mix
+          </button>
+        </div>
+
+        <!-- Tab 1: Formula Waterfall & Leg Summary -->
+        <div class="tab-panel active" id="tab-breakdown">
+          <div class="waterfall-grid">
+            <div class="waterfall-box">
+              <h4>Adjusted KM Formula Audit</h4>
+              <div id="waterfall-rows" class="waterfall-rows">
+                <p class="empty-note">Calculate a route to inspect the step-by-step KM calculation.</p>
+              </div>
+            </div>
+            <div class="waterfall-box">
+              <h4>Terrain &amp; Physics Summary</h4>
+              <div id="physics-facts" class="facts-grid"></div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <h4>Leg-by-Leg Breakdown</h4>
+            <table class="data-table" id="legs-table">
+              <thead>
+                <tr>
+                  <th>Leg</th>
+                  <th class="num">2D KM</th>
+                  <th class="num">3D KM</th>
+                  <th class="num">Climb / Drop</th>
+                  <th class="num">Effort</th>
+                  <th class="num">Adj. KM</th>
+                  <th class="num">ETA</th>
+                  <th class="num">Avg Spd</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 2: Slowdown & Hill Zones -->
+        <div class="tab-panel" id="tab-zones">
+          <div class="zones-toolbar">
+            <div class="zone-filters" id="zone-filter-pills">
+              <button type="button" class="filter-pill active" data-filter="all">All Zones</button>
+              <button type="button" class="filter-pill" data-filter="steep_climb">Steep Climbs</button>
+              <button type="button" class="filter-pill" data-filter="steep_descent">Steep Descents</button>
+              <button type="button" class="filter-pill" data-filter="urban_chokepoint">Urban Slowdowns</button>
+              <button type="button" class="filter-pill" data-filter="rough_surface">Rough / Unpaved</button>
+              <button type="button" class="filter-pill" data-filter="sharp_curve">Sharp Bends</button>
+            </div>
+            <label class="sort-select-wrap">
+              <span>Sort:</span>
+              <select id="zone-sort-select">
+                <option value="km">Route KM Order</option>
+                <option value="impact">Highest Adjusted KM Impact</option>
+                <option value="time">Most Time Lost</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table clickable-rows" id="zones-table">
+              <thead>
+                <tr>
+                  <th>KM Span</th>
+                  <th>Road / Corridor</th>
+                  <th>Bottleneck</th>
+                  <th class="num">Peak Grade</th>
+                  <th class="num">Truck Speed</th>
+                  <th class="num">Extra KM</th>
+                  <th class="num">Time Lost</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 3: Road & Grade Mix -->
+        <div class="tab-panel" id="tab-distribution">
+          <div class="distribution-grid" id="distribution-bars"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Routing Engine & Commercial API Settings Modal -->
+  <div id="provider-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="provider-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="provider-modal-title">Routing &amp; Terrain Provider Settings</h2>
+          <p>Start free with OpenStreetMap + Valhalla, or connect a commercial truck API key anytime.</p>
+        </div>
+        <button type="button" id="close-provider-modal-btn" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+
+      <div id="provider-list" class="provider-list"></div>
+
+      <div class="modal-field-group" id="api-key-group">
+        <label class="field">
+          <span id="api-key-label">Commercial API Key (stored only in your browser session)</span>
+          <input type="password" id="commercial-api-key-input" placeholder="Paste HERE or TomTom API key…" autocomplete="off" />
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="cancel-provider-btn" class="btn-secondary">Cancel</button>
+        <button type="button" id="save-provider-btn" class="btn-primary-sm">Apply Provider</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

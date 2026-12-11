@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: routegrade-truck-km
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+    # Note: To persist Saved Places & Road Status across redeploys on Render,
+    # switch `plan` to `starter` (or higher) and uncomment the disk block below:
+    # disk:
+    #   name: routegrade-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # Then also add envVar RENDER_DISK_PATH=/var/data
